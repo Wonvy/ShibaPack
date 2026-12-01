@@ -8,6 +8,24 @@ One section per version, titled `## <version>`, with a Chinese and an English pa
 `.github/workflows/release.yml` puts that section into the GitHub Release notes and `latest.json`; the update window
 in ShibaPack (opened from the version number in the bottom-right corner) shows the part that matches the interface language.
 
+## 0.19.4
+
+### 中文
+
+- 「路径」页新增多设备三向同步状态检测（已同步 / 有改动 / 有更新 / 冲突）、来源设备名展示与一键同步。
+- 支持按路径开启「自动同步」：本机文件改动后自动防抖备份到共享仓库，仓库有其他电脑的新备份时自动拉取（覆盖前自动留快照）。
+- 新增同步冲突解决弹窗，支持「智能合并（保留双方非冲突改动，冲突文件另存 .conflict 副本）」「以仓库为准」「以本机为准」。
+- 支持跨系统路径映射（Windows / macOS / Linux 分别指定目录），单系统专属路径在其他系统自动静默跳过，并自动过滤 `.DS_Store`、`Thumbs.db`、`desktop.ini`、`._*` 等系统噪音文件。
+- 提升深色、浅色和纸张质感主题下的文字、主按钮、复选框、开关和窗口标志对比度，柔和化纸张质感颗粒纹理。
+
+### English
+
+- Added multi-device three-way sync status detection (Synced / Modified / Update available / Conflict), source device labels, and one-click Sync all on the Paths page.
+- Added per-path Auto-sync: local edits automatically back up after a short debounce, and updates from other computers pull automatically with a safety snapshot before replacing local files.
+- Added a conflict resolution dialog supporting Smart merge (auto-merges non-conflicting changes and saves `.conflict` copies for overlapping edits), Use library version, and Use local version.
+- Added per-OS path mappings (Windows / macOS / Linux) with quiet skipping for OS-specific entries on other platforms, and automatic filtering of OS junk files (`.DS_Store`, `Thumbs.db`, `desktop.ini`, `._*`).
+- Improved contrast for text, primary buttons, checkboxes, switches, and the window logo across Dark, Light, and Paper themes, and softened the Paper theme's grain texture.
+
 ## 0.19.3
 
 ### 中文

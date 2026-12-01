@@ -4142,7 +4142,7 @@ dependencies = [
 
 [[package]]
 name = "shibapack"
-version = "0.19.3"
+version = "0.19.4"
 dependencies = [
  "keyring",
  "serde",

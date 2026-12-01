@@ -8,6 +8,18 @@ One section per version, titled `## <version>`, with a Chinese and an English pa
 `.github/workflows/release.yml` puts that section into the GitHub Release notes and `latest.json`; the update window
 in ShibaPack (opened from the version number in the bottom-right corner) shows the part that matches the interface language.
 
+## 0.19.2
+
+### 中文
+
+- 提升深色、浅色和纸张质感主题下的文字、主按钮、复选框、开关和窗口标志对比度，确保在各类强调色下都清晰可见。
+- 柔和化纸张质感主题的颗粒纹理，并将键盘焦点外框统一为高对比强调色。
+
+### English
+
+- Improved contrast for text, primary buttons, checkboxes, switches, and the window logo across Dark, Light, and Paper themes with any accent color.
+- Softened the Paper theme's grain texture and updated focus outlines to use the high-contrast accent ink.
+
 ## 0.19.1
 
 ### 中文

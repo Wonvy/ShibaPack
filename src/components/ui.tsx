@@ -33,7 +33,7 @@ export function Button({ variant = "secondary", size = "md", busy, className, ch
         "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md font-medium whitespace-nowrap transition-colors",
         size === "sm" ? "h-6 px-2 text-[12px]" : "h-7 px-2.5 text-[13px]",
         "disabled:pointer-events-none disabled:opacity-50",
-        variant === "primary" && "bg-accent-fill text-on-accent hover:brightness-105",
+        variant === "primary" && "bg-accent-action text-on-accent hover:inset-ring-2 hover:inset-ring-on-accent/15 active:inset-ring-on-accent/25",
         variant === "secondary" && "border border-line-strong bg-hover text-fg hover:bg-active",
         variant === "ghost" && "text-fg-2 hover:bg-hover hover:text-fg",
         variant === "danger" && "bg-danger text-white hover:brightness-110",
@@ -180,6 +180,10 @@ export function IconSegmented<T extends string>({
   );
 }
 
+const checkboxClass =
+  "flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-control-line bg-bg transition-colors focus-visible:outline-offset-2 " +
+  "aria-checked:border-accent aria-checked:bg-accent-fill aria-checked:text-on-accent-mark";
+
 export function Checkbox({ checked, onChange, children }: { checked: boolean; onChange: (checked: boolean) => void; children: ReactNode }) {
   return (
     <label className="flex items-start gap-2 text-[13px]">
@@ -188,10 +192,7 @@ export function Checkbox({ checked, onChange, children }: { checked: boolean; on
         role="checkbox"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={cx(
-          "mt-px flex size-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors",
-          checked ? "border-accent-fill bg-accent-fill text-on-accent" : "border-line-strong bg-bg",
-        )}
+        className={cx("mt-px", checkboxClass)}
       >
         {checked && <Check size={12} strokeWidth={3} aria-hidden />}
       </button>
@@ -214,10 +215,7 @@ export function Tick({ checked, disabled, label, onChange }: { checked: boolean 
         event.stopPropagation();
         onChange(checked !== true);
       }}
-      className={cx(
-        "flex size-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors disabled:opacity-40",
-          checked ? "border-accent-fill bg-accent-fill text-on-accent" : "border-line-strong bg-bg",
-      )}
+      className={cx(checkboxClass, "aria-[checked=mixed]:border-accent aria-[checked=mixed]:bg-accent-fill aria-[checked=mixed]:text-on-accent-mark disabled:opacity-40")}
     >
       {checked === true && <Check size={12} strokeWidth={3} aria-hidden />}
       {checked === "mixed" && <Minus size={12} strokeWidth={3} aria-hidden />}
@@ -235,11 +233,11 @@ export function Switch({ checked, onChange, label, disabled }: { checked: boolea
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cx(
-        "relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full transition-colors disabled:opacity-50",
-        checked ? "bg-accent-fill" : "bg-active ring-1 ring-line-strong ring-inset",
+        "relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full ring-1 ring-inset transition-colors disabled:opacity-50",
+        checked ? "bg-accent-fill ring-accent" : "bg-active ring-control-line",
       )}
     >
-      <span className={cx("inline-block size-3.5 rounded-full shadow-sm transition-transform", checked ? "translate-x-4 bg-on-accent" : "translate-x-0.5 bg-white")} />
+      <span className={cx("inline-block size-3.5 rounded-full shadow-sm transition-transform", checked ? "translate-x-4 bg-on-accent-mark" : "translate-x-0.5 bg-control-line")} />
     </button>
   );
 }

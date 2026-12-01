@@ -8,17 +8,17 @@ export const DEFAULT_ACCENT = "sky";
 const WHITE_INK = "#ffffff";
 const DARK_INK = "#0a0b0d";
 
-/** 色板和控件底色沿用 ShibaPlan 的原色，文字使用对应背景下的高对比色。 */
+/** 色板沿用 ShibaPlan 的原色，强调色文字根据主题底色取值。 */
 export const ACCENTS = {
-  linear: { hex: "#5e6ad2", lightInk: "#40499b", darkInk: "#a5adff", onAccent: WHITE_INK },
-  indigo: { hex: "#4f46e5", lightInk: "#4338ca", darkInk: "#a5a0ff", onAccent: WHITE_INK },
-  violet: { hex: "#7c3aed", lightInk: "#6d28d9", darkInk: "#c4a5ff", onAccent: WHITE_INK },
-  sky: { hex: "#0284c7", lightInk: "#075985", darkInk: "#7dd3fc", onAccent: DARK_INK },
-  emerald: { hex: "#059669", lightInk: "#076046", darkInk: "#6ee7b7", onAccent: DARK_INK },
-  amber: { hex: "#f59e0b", lightInk: "#78430b", darkInk: "#fbbf24", onAccent: DARK_INK },
-  orange: { hex: "#ea580c", lightInk: "#8f3411", darkInk: "#fdba74", onAccent: DARK_INK },
-  rose: { hex: "#e11d48", lightInk: "#a81236", darkInk: "#fda4af", onAccent: WHITE_INK },
-  slate: { hex: "#52525b", lightInk: "#42424a", darkInk: "#bcbcc5", onAccent: WHITE_INK },
+  linear: { hex: "#5e6ad2", lightInk: "#40499b", darkInk: "#a5adff" },
+  indigo: { hex: "#4f46e5", lightInk: "#4338ca", darkInk: "#a5a0ff" },
+  violet: { hex: "#7c3aed", lightInk: "#6d28d9", darkInk: "#c4a5ff" },
+  sky: { hex: "#0284c7", lightInk: "#075985", darkInk: "#7dd3fc" },
+  emerald: { hex: "#059669", lightInk: "#076046", darkInk: "#6ee7b7" },
+  amber: { hex: "#f59e0b", lightInk: "#78430b", darkInk: "#fbbf24" },
+  orange: { hex: "#ea580c", lightInk: "#8f3411", darkInk: "#fdba74" },
+  rose: { hex: "#e11d48", lightInk: "#a81236", darkInk: "#fda4af" },
+  slate: { hex: "#52525b", lightInk: "#42424a", darkInk: "#bcbcc5" },
 } as const;
 
 type AccentName = keyof typeof ACCENTS;
@@ -85,12 +85,16 @@ function paint() {
   const resolved = resolveTheme(current.theme);
   const preset = isPreset(current.accent) ? ACCENTS[current.accent] : null;
   const hex = accentHex(current.accent);
+  // 晴空蓝的按钮底色稍深，让白色小字达到 4.5:1。色板和图形仍用原色。
+  const action = current.accent === DEFAULT_ACCENT ? "#0278b5" : hex;
   const ink = resolved === "dark" ? preset?.darkInk : preset?.lightInk;
   const root = document.documentElement;
   root.dataset.theme = resolved;
   root.style.setProperty("--accent", hex);
+  root.style.setProperty("--accent-action", action);
   root.style.setProperty("--accent-ink", ink ?? `color-mix(in srgb, ${hex} 40%, ${resolved === "dark" ? WHITE_INK : DARK_INK})`);
-  root.style.setProperty("--on-accent", preset?.onAccent ?? (whiteContrast(hex) >= 4.5 ? WHITE_INK : "#000000"));
+  root.style.setProperty("--on-accent", whiteContrast(action) >= 4.5 ? WHITE_INK : "#000000");
+  root.style.setProperty("--on-accent-mark", swatchInk(hex));
 }
 
 export function applyTheme(settings: ThemeSettings & Pick<Settings, "accent">) {

@@ -35,7 +35,7 @@ export function Logo({ size = 18 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 1024 1024" aria-hidden className="pointer-events-none shrink-0">
       <rect x="64" y="64" width="896" height="896" rx="220" fill="var(--accent)" />
-      <g fill="none" stroke="var(--on-accent)" strokeWidth="64" strokeLinejoin="round" strokeLinecap="round">
+      <g fill="none" stroke="var(--on-accent-mark)" strokeWidth="72" strokeLinejoin="round" strokeLinecap="round">
         <path d="M512 248 L760 380 L760 644 L512 776 L264 644 L264 380 Z" />
         <path d="M264 380 L512 512 L760 380 M512 512 L512 776" />
       </g>
@@ -174,7 +174,7 @@ export function AddMenuButton({ coveredWidth }: { coveredWidth: number }) {
               type="button"
               aria-label={label}
               className={cx(
-                "pointer-events-auto flex size-10 items-center justify-center rounded-full bg-accent-fill text-on-accent shadow-pop transition-[filter] hover:brightness-105 data-[state=open]:brightness-105 motion-reduce:transition-none",
+                "pointer-events-auto flex size-10 items-center justify-center rounded-full bg-accent-fill text-on-accent-mark shadow-pop transition-[filter] hover:brightness-105 data-[state=open]:brightness-105 motion-reduce:transition-none",
                 draft && "cursor-grabbing",
               )}
               {...hover.handlers}

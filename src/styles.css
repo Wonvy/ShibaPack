@@ -14,13 +14,16 @@
   --active: rgb(255 255 255 / 0.09);
   --line: rgb(255 255 255 / 0.07);
   --line-strong: rgb(255 255 255 / 0.13);
+  --control-line: #7b808a;
   --fg: #ececee;
   --fg-2: #a4a7ae;
-  --fg-3: #70747c;
-  --fg-4: #4b4e55;
+  --fg-3: #989ca5;
+  --fg-4: #92969f;
   --accent: #0284c7;
+  --accent-action: #0278b5;
   --accent-ink: #7dd3fc;
-  --on-accent: #0a0b0d;
+  --on-accent: #ffffff;
+  --on-accent-mark: #ffffff;
   --accent-choice: var(--hover);
   --accent-choice-selected: var(--active);
   --danger: #e5646a;
@@ -42,10 +45,11 @@
   --active: rgb(0 0 0 / 0.075);
   --line: rgb(0 0 0 / 0.08);
   --line-strong: rgb(0 0 0 / 0.15);
+  --control-line: #797b84;
   --fg: #1b1c1f;
-  --fg-2: #5c5f67;
-  --fg-3: #8a8d95;
-  --fg-4: #b8bac0;
+  --fg-2: #52555d;
+  --fg-3: #5e6069;
+  --fg-4: #64666f;
   --accent: #0284c7;
   --accent-ink: #075985;
   --danger: #c93f46;
@@ -66,10 +70,11 @@
   --active: rgb(87 65 43 / 0.11);
   --line: hsl(34 18% 81%);
   --line-strong: hsl(34 18% 79%);
-  --fg: hsl(26 16% 15%);
-  --fg-2: #584d41;
-  --fg-3: #6d6153;
-  --fg-4: #827566;
+  --control-line: #7d7063;
+  --fg: #2c2925;
+  --fg-2: #4d4842;
+  --fg-3: #59534c;
+  --fg-4: #5f584f;
   --accent: #0284c7;
   --accent-ink: #075985;
   --accent-choice: hsl(38 20% 86.5% / 0.5);
@@ -90,7 +95,7 @@
   z-index: 100;
   pointer-events: none;
   content: "";
-  opacity: 0.32;
+  opacity: 0.24;
   mix-blend-mode: multiply;
   background-size: 180px 180px;
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='grain'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.15' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' opacity='.55' filter='url(%23grain)'/%3E%3C/svg%3E");
@@ -138,13 +143,16 @@
   --color-active: var(--active);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
+  --color-control-line: var(--control-line);
   --color-fg: var(--fg);
   --color-fg-2: var(--fg-2);
   --color-fg-3: var(--fg-3);
   --color-fg-4: var(--fg-4);
   --color-accent: var(--accent-ink);
   --color-accent-fill: var(--accent);
+  --color-accent-action: var(--accent-action);
   --color-on-accent: var(--on-accent);
+  --color-on-accent-mark: var(--on-accent-mark);
   --color-accent-soft: var(--accent-soft);
   --color-danger: var(--danger);
   --color-warning: var(--warning);
@@ -225,7 +233,7 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--accent-ink);
     outline-offset: -1px;
   }
 

@@ -1109,6 +1109,10 @@ export async function mockCall(command: string, args: Record<string, unknown>): 
     case "path_delete_backup":
     case "path_reveal":
     case "path_reveal_backup":
+    case "path_sync":
+    case "path_sync_all":
+    case "path_resolve_conflict":
+    case "path_check_auto_sync":
       return (await import("./mockPaths")).mockPathsCall(command, args, lib, snapshot);
     case "list_startup":
       await sleep(500);

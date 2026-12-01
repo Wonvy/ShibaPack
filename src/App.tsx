@@ -28,8 +28,8 @@ import { LibraryView } from "./views/LibraryView";
 import { StartupDetail, StartupView } from "./views/StartupView";
 import { DiskView } from "./views/DiskView";
 import { HomeView } from "./views/HomeView";
-import { PathsDetail, PathsView } from "./views/PathsView";
-import { addPaths, usePaths } from "./lib/paths";
+import { PathConflictDialog, PathsDetail, PathsView } from "./views/PathsView";
+import { addPaths, initPathSyncListener, usePaths } from "./lib/paths";
 import { CleanupDetail, CleanupView } from "./views/CleanupView";
 import { CleanupDialogs } from "./components/CleanupDialogs";
 import { useCleanup } from "./lib/cleanup";
@@ -83,11 +83,15 @@ export default function App() {
 
   useEffect(() => {
     const app = useApp.getState();
+    let stopPathSync: (() => void) | null = null;
     void app.init().then(async () => {
       // 开发用的自检模式：只有带着环境变量启动桌面窗口时才会走到
       if (useApp.getState().status?.selftest) (await import("./lib/selftest")).runSelftest();
       // 自检时不查更新，免得两边互相干扰
-      else scheduleUpdateChecks();
+      else {
+        scheduleUpdateChecks();
+        stopPathSync = initPathSyncListener();
+      }
       // 上次没完成的安装监控（安装程序要求重启了电脑）：接着来
       void api.traceStatus().then(
         (pending) => pending && !useTrace.getState().target && openTraceDialog({ mode: "resume" }),
@@ -120,17 +124,27 @@ export default function App() {
         if (app.dropping !== dropping || app.fileDropTarget !== target) app.patch({ dropping, fileDropTarget: target });
       },
     );
-    return () => void off.then((stop) => stop());
+    return () => {
+      stopPathSync?.();
+      void off.then((stop) => stop());
+    };
   }, []);
 
   // 窗口回到前台时：索引被别处改过（另一台电脑、手动编辑）就换上新的；
   // 再重新列一遍已安装的软件，在外面装完、卸完回来，本机版本马上对得上。
   // 已安装的软件至少隔 15 秒才扫一次，免得来回切窗口时反复扫描
   useEffect(() => {
+    let lastPathSyncCheck = 0;
     const rescan = () => {
       if (document.visibilityState === "hidden") return;
       const app = useApp.getState();
       void app.refreshLibrary();
+      const now = Date.now();
+      if (now - lastPathSyncCheck > 10_000) {
+        lastPathSyncCheck = now;
+        void api.pathCheckAutoSync().catch(() => {});
+        if (app.route === "paths") void usePaths.getState().load();
+      }
       // 正看着启动项时也重新列一遍：可能刚在系统设置里改过
       const startup = useStartup.getState();
       if (app.route === "startup" && startup.items !== null && !startup.loading && Date.now() - startup.scannedAt > 15_000) void startup.load();
@@ -235,6 +249,7 @@ export default function App() {
       <UninstallDialog />
       <TraceDialog />
       <CleanupDialogs />
+      <PathConflictDialog />
       <DialogHost />
       <ToastView />
       <UpdateCard />

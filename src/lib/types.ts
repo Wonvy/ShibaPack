@@ -333,6 +333,14 @@ export interface Library {
   paths?: SavedPath[];
 }
 
+export type PlatformOs = "windows" | "macos" | "linux";
+
+export interface PlatformPaths {
+  windows?: string;
+  macos?: string;
+  linux?: string;
+}
+
 /** 收藏的一个文件或文件夹。`path` 是可移植的写法（`~`、`%APPDATA%`），用的时候才展开。 */
 export interface SavedPath {
   id: string;
@@ -340,11 +348,27 @@ export interface SavedPath {
   note: string;
   isDir: boolean;
   addedAt: string;
+  /** 是否开启自动同步（本机改动后自动备份，仓库有更新时自动拉取）。 */
+  autoSync?: boolean;
+  /** 各操作系统各自对应的路径。 */
+  platformPaths?: PlatformPaths;
+}
+
+export type SyncStatus = "synced" | "localChanged" | "remoteNewer" | "conflict" | "neverBackedUp" | "missing" | "unsupportedOs";
+
+export type ConflictStrategy = "useLocal" | "useRemote" | "merge";
+
+export interface SyncDiff {
+  added: number;
+  modified: number;
+  deleted: number;
+  samples: string[];
+  conflicts: string[];
 }
 
 /** 一条收藏在这台电脑上的情况。 */
 export interface PathState {
-  /** 展开后的完整路径；有不认识的环境变量时是空的。 */
+  /** 展开后的完整路径；有不认识的环境变量或未配置当前系统路径时是空的。 */
   full: string;
   exists: boolean;
   isDir: boolean;
@@ -355,6 +379,15 @@ export interface PathState {
   backupSize: number;
   /** 这个路径能写成的几种样子，最推荐的在前，最后是完整路径。展开不了时是空的。 */
   forms: string[];
+  syncStatus: SyncStatus;
+  latestBackupName: string | null;
+  latestBackupDevice: string | null;
+  latestBackupAt: string | null;
+  lastSyncedAt: string | null;
+  diff: SyncDiff;
+  initialMismatch: boolean;
+  activePath: string | null;
+  currentOs: PlatformOs;
 }
 
 /** 一次备份。 */
@@ -367,6 +400,31 @@ export interface PathBackup {
   skipped: string[];
   skippedCount: number;
   beforeRestore: boolean;
+  device?: string;
+  fingerprint?: string;
+  auto?: boolean;
+}
+
+export type SyncOutcome =
+  | { kind: "alreadySynced" }
+  | { kind: "pushed"; backup: PathBackup }
+  | { kind: "pulled"; backup: PathBackup; beforeRestore: PathBackup | null }
+  | { kind: "merged"; backup: PathBackup; beforeRestore: PathBackup | null; conflictCopies: string[] }
+  | { kind: "conflict"; diff: SyncDiff; initialMismatch: boolean; remoteDevice: string | null; remoteAt: string | null }
+  | { kind: "skipped" };
+
+export interface PathSyncBatchItem {
+  id: string;
+  outcome: SyncOutcome | null;
+  error: string | null;
+}
+
+export interface PathSyncEvent {
+  id: string;
+  kind: "pushed" | "pulled" | "conflict" | "error";
+  message: string | null;
+  device: string | null;
+  repoRevision: number;
 }
 
 export interface Status {

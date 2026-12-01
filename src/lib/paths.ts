@@ -1,14 +1,14 @@
-// 收藏的路径：软件的配置文件夹这类，写上备注，可以备份进仓库、从备份恢复。
-// 收藏本身记在仓库的索引里（换电脑也在）；在不在、有几份备份是这台电脑上现看的。
+// 收藏的路径：软件的配置文件夹这类，写上备注，可以备份进仓库、从备份恢复，并支持多设备智能同步与冲突解决。
+// 收藏本身记在仓库的索引里（换电脑也在）；本地与仓库差异、同步基线是在这台电脑上现看的。
 
 import { create } from "zustand";
 import { confirm } from "../components/dialogs";
-import { api } from "./api";
+import { api, onPathSync } from "./api";
 import { type Key, errorText, translate } from "./i18n";
 import { formatSize } from "./library";
 import { usePrefs } from "./prefs";
 import { useApp } from "./store";
-import type { PathBackup, PathState } from "./types";
+import type { ConflictStrategy, PathBackup, PathState } from "./types";
 
 interface PathsState {
   /** 每条收藏在这台电脑上的情况，按 id。还没看过时是 null。 */
@@ -18,10 +18,13 @@ interface PathsState {
   selectedIds: string[];
   /** 详情栏里列出来的备份，按 id。 */
   backups: Record<string, PathBackup[]>;
-  /** 正在备份或恢复的：id → 在做什么。 */
-  busy: Record<string, "backup" | "restore">;
+  /** 正在备份、恢复或同步的：id → 在做什么。 */
+  busy: Record<string, "backup" | "restore" | "sync">;
+  /** 正在弹窗处理的冲突路径 id。 */
+  conflictId: string | null;
   select: (id: string | null) => void;
   setSelection: (ids: string[], primary: string | null) => void;
+  setConflictId: (id: string | null) => void;
   load: () => Promise<void>;
   loadBackups: (id: string) => Promise<void>;
 }
@@ -33,8 +36,10 @@ export const usePaths = create<PathsState>()((set, get) => ({
   selectedIds: [],
   backups: {},
   busy: {},
+  conflictId: null,
   select: (id) => set({ selectedId: id, selectedIds: id ? [id] : [] }),
   setSelection: (ids, primary) => set({ selectedIds: ids, selectedId: primary ?? ids[0] ?? null }),
+  setConflictId: (id) => set({ conflictId: id }),
   load: async () => {
     if (get().loading) return;
     set({ loading: true });
@@ -99,6 +104,14 @@ export async function addPaths(paths: string[]): Promise<string[]> {
   return added;
 }
 
+/** 开关单条路径的自动同步。 */
+export async function toggleAutoSync(id: string, enabled: boolean) {
+  const ok = await useApp.getState().apply(() => api.pathEdit(id, { autoSync: enabled }));
+  if (!ok) return;
+  useApp.getState().notify(tr(enabled ? "paths.autoSyncOn" : "paths.autoSyncOff"));
+  await usePaths.getState().load();
+}
+
 /** 备份一条或几条，一条接一条地做。 */
 export async function backupPaths(ids: string[]) {
   const app = useApp.getState();
@@ -127,6 +140,157 @@ export async function backupPaths(ids: string[]) {
     app.notify(skipped > 0 ? `${text} ${tr("paths.skipped", { n: skipped })}` : text, skipped > 0 ? "error" : "info");
   }
   await usePaths.getState().load();
+}
+
+/** 智能同步一条路径（自动按三向状态推/拉；遇冲突时打开解决弹窗）。 */
+export async function syncPath(id: string) {
+  const item = itemOf(id);
+  if (!item || usePaths.getState().busy[id]) return;
+  usePaths.setState({ busy: { ...usePaths.getState().busy, [id]: "sync" } });
+  try {
+    const outcome = await api.pathSync(id);
+    await usePaths.getState().loadBackups(id);
+    await usePaths.getState().load();
+    switch (outcome.kind) {
+      case "pushed":
+        useApp.getState().notify(tr("paths.toast.pushed", { name: pathTitle(item), size: formatSize(outcome.backup.size) }));
+        break;
+      case "pulled":
+        useApp.getState().notify(
+          outcome.backup.device
+            ? tr("paths.toast.pulledFrom", { name: pathTitle(item), device: outcome.backup.device })
+            : tr("paths.toast.pulled", { name: pathTitle(item) }),
+        );
+        break;
+      case "alreadySynced":
+        useApp.getState().notify(tr("paths.toast.alreadySynced", { name: pathTitle(item) }));
+        break;
+      case "conflict":
+        usePaths.getState().setConflictId(id);
+        break;
+      case "skipped":
+        break;
+    }
+  } catch (error) {
+    useApp.getState().notify(tr("paths.failedOne", { name: pathTitle(item), reason: errorText(language(), error) }), "error");
+  } finally {
+    const { [id]: _done, ...rest } = usePaths.getState().busy;
+    usePaths.setState({ busy: rest });
+  }
+}
+
+/** 一键同步全部（或指定）路径。 */
+export async function syncAllPaths(ids?: string[]) {
+  const items = useApp.getState().library?.paths ?? [];
+  const targets = ids ?? items.map((p) => p.id);
+  if (targets.length === 0) return;
+  const busyPatch: Record<string, "sync"> = {};
+  for (const id of targets) {
+    if (!usePaths.getState().busy[id]) busyPatch[id] = "sync";
+  }
+  usePaths.setState({ busy: { ...usePaths.getState().busy, ...busyPatch } });
+  try {
+    const results = await api.pathSyncAll(ids);
+    const selectedId = usePaths.getState().selectedId;
+    if (selectedId) await usePaths.getState().loadBackups(selectedId);
+    await usePaths.getState().load();
+
+    let pushed = 0;
+    let pulled = 0;
+    let firstConflict: string | null = null;
+    let conflicts = 0;
+    let errors = 0;
+    for (const r of results) {
+      if (r.error) {
+        errors += 1;
+        const item = itemOf(r.id);
+        useApp.getState().notify(tr("paths.failedOne", { name: item ? pathTitle(item) : "", reason: errorText(language(), r.error) }), "error");
+        continue;
+      }
+      if (r.outcome?.kind === "pushed") pushed += 1;
+      else if (r.outcome?.kind === "pulled") pulled += 1;
+      else if (r.outcome?.kind === "conflict") {
+        conflicts += 1;
+        firstConflict ??= r.id;
+      }
+    }
+    if (conflicts > 0) {
+      useApp.getState().notify(tr("paths.toast.syncAllConflicts", { pushed, pulled, conflicts }), "error");
+      if (firstConflict) usePaths.getState().setConflictId(firstConflict);
+    } else if (pushed > 0 || pulled > 0) {
+      useApp.getState().notify(tr("paths.toast.syncAllDone", { pushed, pulled }));
+    } else if (errors === 0) {
+      useApp.getState().notify(tr("paths.toast.syncAllClean"));
+    }
+  } catch (error) {
+    useApp.getState().notify(errorText(language(), error), "error");
+  } finally {
+    const nextBusy = { ...usePaths.getState().busy };
+    for (const id of Object.keys(busyPatch)) delete nextBusy[id];
+    usePaths.setState({ busy: nextBusy });
+  }
+}
+
+/** 按用户选择的策略解决冲突。 */
+export async function resolveConflict(id: string, strategy: ConflictStrategy) {
+  const item = itemOf(id);
+  if (!item || usePaths.getState().busy[id]) return;
+  usePaths.setState({ busy: { ...usePaths.getState().busy, [id]: "sync" } });
+  try {
+    const outcome = await api.pathResolveConflict(id, strategy);
+    usePaths.getState().setConflictId(null);
+    await usePaths.getState().loadBackups(id);
+    await usePaths.getState().load();
+    if (outcome.kind === "merged") {
+      useApp.getState().notify(
+        outcome.conflictCopies.length > 0
+          ? tr("paths.conflict.resolvedMerge", { n: outcome.conflictCopies.length })
+          : tr("paths.conflict.resolvedMergeClean"),
+      );
+    } else if (outcome.kind === "pulled") {
+      useApp.getState().notify(tr("paths.restoredWithBackup"));
+    } else if (outcome.kind === "pushed") {
+      useApp.getState().notify(tr("paths.toast.pushed", { name: pathTitle(item), size: formatSize(outcome.backup.size) }));
+    }
+  } catch (error) {
+    useApp.getState().notify(errorText(language(), error), "error");
+  } finally {
+    const { [id]: _done, ...rest } = usePaths.getState().busy;
+    usePaths.setState({ busy: rest });
+  }
+}
+
+/** 订阅后台自动同步事件，在收到推/拉/冲突事件时刷新界面并提示。 */
+export function initPathSyncListener(): () => void {
+  let disposed = false;
+  let stop: (() => void) | null = null;
+  void onPathSync((event) => {
+    if (disposed) return;
+    const app = useApp.getState();
+    if (app.status?.repoRevision !== undefined && event.repoRevision !== app.status.repoRevision) return;
+    const item = itemOf(event.id);
+    const name = item ? pathTitle(item) : "";
+    const pathsState = usePaths.getState();
+    if (pathsState.selectedId === event.id) void pathsState.loadBackups(event.id);
+    void pathsState.load();
+
+    if (event.kind === "pushed") {
+      app.notify(tr("paths.toast.autoPushed", { name }));
+    } else if (event.kind === "pulled") {
+      app.notify(tr("paths.toast.autoPulled", { name, device: event.device || "—" }));
+    } else if (event.kind === "conflict") {
+      app.notify(tr("paths.toast.autoConflict", { name }), "error");
+    } else if (event.kind === "error") {
+      app.notify(tr("paths.failedOne", { name, reason: errorText(language(), event.message ?? "") }), "error");
+    }
+  }).then((unlisten) => {
+    if (disposed) unlisten();
+    else stop = unlisten;
+  });
+  return () => {
+    disposed = true;
+    stop?.();
+  };
 }
 
 /** 用一份备份替换现在的。先确认；现在的会先自动备份一份再送进回收站。 */

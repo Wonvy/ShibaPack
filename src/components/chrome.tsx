@@ -616,7 +616,7 @@ function LibraryCounts() {
   );
 }
 
-/** 路径页的状态栏：在备份或恢复哪一条；平时是收藏了多少、备份过多少、备份占多大，有不在了的也提一句。 */
+/** 路径页的状态栏：在备份、恢复或同步哪一条；平时是收藏了多少、自动同步、待同步、冲突和备份占多大。 */
 function PathsStatus() {
   const t = useT();
   const items = useApp((state) => state.library?.paths);
@@ -626,23 +626,30 @@ function PathsStatus() {
   const list = items ?? [];
   const working = Object.entries(busy)[0];
   const workingItem = working && list.find((item) => item.id === working[0]);
+  const workingKey = working?.[1] === "backup" ? "paths.status.backingUp" : working?.[1] === "restore" ? "paths.status.restoring" : "paths.status.syncing";
   const activity = workingItem
-    ? t(working[1] === "backup" ? "paths.status.backingUp" : "paths.status.restoring", { name: pathTitle(workingItem), n: Object.keys(busy).length })
+    ? t(workingKey, { name: pathTitle(workingItem), n: Object.keys(busy).length })
     : t("status.ready");
   const known = list.map((item) => states?.[item.id]).filter((state) => state !== undefined);
   const backedUp = known.filter((state) => state.backups > 0).length;
-  const missing = known.filter((state) => !state.exists).length;
+  const autoSyncCount = list.filter((item) => item.autoSync).length;
+  const pending = known.filter((state) => state.syncStatus === "localChanged" || state.syncStatus === "remoteNewer").length;
+  const conflicts = known.filter((state) => state.syncStatus === "conflict").length;
+  const missing = known.filter((state) => !state.exists && state.syncStatus !== "remoteNewer" && state.syncStatus !== "unsupportedOs").length;
   const size = known.reduce((sum, state) => sum + state.backupSize, 0);
   return (
     <>
       <span className="flex min-w-0 items-center gap-1.5">
-        <span className={cx("size-1.5 shrink-0 rounded-full", workingItem ? "bg-accent-fill" : "bg-success")} />
+        <span className={cx("size-1.5 shrink-0 rounded-full", workingItem ? "bg-accent-fill" : conflicts > 0 ? "bg-danger" : "bg-success")} />
         <span className="max-w-[360px] truncate">{activity}</span>
       </span>
       <span className="tabular shrink-0">{t("paths.status.count", { n: list.length })}</span>
+      {autoSyncCount > 0 && <span className="tabular shrink-0">{t("paths.status.autoSync", { n: autoSyncCount })}</span>}
       {states && (
         <>
           <span className="tabular shrink-0">{t("paths.status.backedUp", { n: backedUp })}</span>
+          {pending > 0 && <span className="tabular shrink-0 text-accent">{t("paths.status.pending", { n: pending })}</span>}
+          {conflicts > 0 && <span className="tabular shrink-0 text-danger">{t("paths.status.conflicts", { n: conflicts })}</span>}
           {size > 0 && <span className="tabular shrink-0">{t("paths.status.size", { size: formatSize(size) })}</span>}
           {missing > 0 && <span className="tabular shrink-0 text-warning">{t("paths.status.missing", { n: missing })}</span>}
         </>

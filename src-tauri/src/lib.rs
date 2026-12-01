@@ -28,6 +28,7 @@ mod cleanup_commands;
 mod disk_commands;
 mod import_commands;
 mod installed_commands;
+mod path_sync;
 mod repo_metadata_commands;
 mod repo_repair_commands;
 
@@ -97,6 +98,8 @@ struct AppState {
     trace_cancel: AtomicBool,
     /// 正在拍快照（开始时的基线，或完成时的第二次），这时不接受别的开始、完成。
     trace_busy: AtomicBool,
+    /// 路径自动同步服务（本机基线、文件监听、防抖与定时轮询）。
+    path_sync: Arc<path_sync::PathSyncManager>,
 }
 
 /// 记一条失败日志。
@@ -436,6 +439,8 @@ async fn set_repo_root(app: AppHandle, path: String) -> CmdResult<Status> {
         if let Ok(mut tried) = state.icon_tried.lock() {
             tried.clear();
         }
+        state.path_sync.reload_watchers(app);
+        state.path_sync.trigger_check();
         Ok(status_of(&state))
     })
     .await
@@ -452,11 +457,18 @@ async fn get_library(app: AppHandle, revision: Option<u32>) -> CmdResult<Library
 /// 窗口回到前台时调用：索引被别处改过（另一台电脑、手动编辑）就重新读入并交回前端，没改过返回 null。
 #[tauri::command]
 async fn refresh_library(app: AppHandle) -> CmdResult<Option<Library>> {
-    blocking(app, move |_app, state| {
-        let mut guard = state.repo.lock().map_err(|_| "internal".to_string())?;
-        let repo = guard.as_mut().ok_or_else(|| "not_configured".to_string())?;
-        let changed = repo.reload_if_changed().map_err(|e| e.to_string())?;
-        Ok(changed.then(|| repo.lib.clone()))
+    blocking(app, move |app, state| {
+        let out = {
+            let mut guard = state.repo.lock().map_err(|_| "internal".to_string())?;
+            let repo = guard.as_mut().ok_or_else(|| "not_configured".to_string())?;
+            let changed = repo.reload_if_changed().map_err(|e| e.to_string())?;
+            changed.then(|| repo.lib.clone())
+        };
+        if out.is_some() {
+            state.path_sync.reload_watchers(app);
+            state.path_sync.trigger_check();
+        }
+        Ok(out)
     })
     .await
 }
@@ -1194,13 +1206,24 @@ fn open_startup_settings(app: AppHandle, page: String) -> CmdResult<()> {
 
 // ── 收藏的路径 ───────────────────────────────────────────────
 
-use shibapack_core::{paths::{self, PathBackup, PathState}, SavedPath};
+use shibapack_core::{
+    paths::{self, ConflictStrategy, PathBackup, PathState, SyncOutcome},
+    SavedPath,
+};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PathsAdded {
     library: Library,
     added: Vec<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PathSyncBatchItem {
+    id: String,
+    outcome: Option<SyncOutcome>,
+    error: Option<String>,
 }
 
 /// 一条收藏、它的备份文件夹、仓库根目录。拿到就放开仓库：备份、恢复可能要复制一会儿。
@@ -1215,42 +1238,91 @@ fn saved_path(state: &State<AppState>, id: &str) -> CmdResult<(SavedPath, PathBu
 /// 收藏一批路径（拖进来的、选的、手动输入的，可以带 `~`、`%APPDATA%`、`$HOME` 这类变量）。
 #[tauri::command]
 async fn paths_add(app: AppHandle, paths: Vec<String>, convert: Option<bool>) -> CmdResult<PathsAdded> {
-    blocking(app, move |_, state| {
-        with_repo(&state, |repo| {
+    blocking(app, move |app, state| {
+        let out = with_repo(&state, |repo| {
             let added = paths::add(repo, &paths, convert.unwrap_or(true))?;
             Ok(PathsAdded { library: repo.lib.clone(), added })
-        })
+        })?;
+        state.path_sync.reload_watchers(app);
+        Ok(out)
     })
     .await
 }
 
 #[tauri::command]
-async fn path_edit(app: AppHandle, id: String, path: Option<String>, note: Option<String>, convert: Option<bool>) -> CmdResult<Library> {
-    blocking(app, move |_, state| mutate(&state, |repo| paths::edit(repo, &id, path.as_deref(), note.as_deref(), convert.unwrap_or(true)))).await
+async fn path_edit(
+    app: AppHandle,
+    id: String,
+    path: Option<String>,
+    note: Option<String>,
+    convert: Option<bool>,
+    auto_sync: Option<bool>,
+    platform_os: Option<String>,
+) -> CmdResult<Library> {
+    blocking(app, move |app, state| {
+        let lib = mutate(&state, |repo| {
+            paths::edit(repo, &id, path.as_deref(), note.as_deref(), convert.unwrap_or(true), auto_sync, platform_os.as_deref())
+        })?;
+        state.path_sync.reload_watchers(app);
+        if auto_sync == Some(true) || path.is_some() || platform_os.is_some() {
+            state.path_sync.trigger_check();
+        }
+        Ok(lib)
+    })
+    .await
 }
 
 #[tauri::command]
 async fn paths_remove(app: AppHandle, ids: Vec<String>, delete_backups: bool) -> CmdResult<Library> {
-    blocking(app, move |_, state| mutate(&state, |repo| paths::remove(repo, &ids, delete_backups))).await
+    blocking(app, move |app, state| {
+        let (root, lib) = {
+            let root = read_repo(&state, |repo| Ok(repo.root().to_path_buf()))?;
+            let lib = mutate(&state, |repo| paths::remove(repo, &ids, delete_backups))?;
+            (root, lib)
+        };
+        let _ = state.path_sync.with_baselines(|baselines| {
+            for id in &ids {
+                baselines.remove(&root, id);
+                state.path_sync.clear_conflict_notice(id);
+            }
+            Ok(())
+        });
+        state.path_sync.reload_watchers(app);
+        Ok(lib)
+    })
+    .await
 }
 
-/// 每条收藏在这台电脑上的情况：展开后的路径、在不在、有几份备份。
+/// 每条收藏在这台电脑上的情况：展开后的路径、在不在、有几份备份、三向同步状态。
 #[tauri::command]
 async fn path_states(app: AppHandle) -> CmdResult<HashMap<String, PathState>> {
-    blocking(app, move |_, state| {
-        let (items, root) = read_repo(&state, |repo| Ok((repo.lib.paths.clone(), paths::backups_root(repo))))?;
-        Ok(paths::states(&items, &root).into_iter().collect())
+    blocking(app, move |_app, state| {
+        let (items, backups_root, repo_root) = read_repo(&state, |repo| {
+            Ok((repo.lib.paths.clone(), paths::backups_root(repo), repo.root().to_path_buf()))
+        })?;
+        state
+            .path_sync
+            .with_baselines(|baselines| Ok(paths::states(&items, &backups_root, &repo_root, baselines).into_iter().collect()))
+            .map_err(|e| e.to_string())
     })
     .await
 }
 
 #[tauri::command]
 async fn path_backup(app: AppHandle, id: String) -> CmdResult<PathBackup> {
-    blocking(app, move |_, state| {
+    blocking(app, move |_app, state| {
+        let _flight = state.path_sync.try_enter(&id).ok_or_else(|| "busy".to_string())?;
         let (item, dir, root) = saved_path(&state, &id)?;
         let result = paths::backup(&item, &dir, &root, false).map_err(|e| e.to_string());
-        if let Err(err) = &result {
-            log_failure_to(&state, "paths", err, &item.path);
+        match &result {
+            Ok(backup) => {
+                let _ = state.path_sync.with_baselines(|baselines| {
+                    paths::record_manual_backup_baseline(&item, &dir, &root, backup, baselines);
+                    Ok(())
+                });
+                state.path_sync.clear_conflict_notice(&id);
+            }
+            Err(err) => log_failure_to(&state, "paths", err, &item.path),
         }
         result
     })
@@ -1259,7 +1331,7 @@ async fn path_backup(app: AppHandle, id: String) -> CmdResult<PathBackup> {
 
 #[tauri::command]
 async fn path_backups(app: AppHandle, id: String) -> CmdResult<Vec<PathBackup>> {
-    blocking(app, move |_, state| {
+    blocking(app, move |_app, state| {
         let (_, dir, _) = saved_path(&state, &id)?;
         Ok(paths::list_backups(&dir))
     })
@@ -1269,15 +1341,103 @@ async fn path_backups(app: AppHandle, id: String) -> CmdResult<Vec<PathBackup>> 
 /// 用一份备份替换现在的。现在的先自动备份一份，再送进回收站。
 #[tauri::command]
 async fn path_restore(app: AppHandle, id: String, name: String) -> CmdResult<Option<PathBackup>> {
-    blocking(app, move |_, state| {
+    blocking(app, move |app, state| {
+        let _flight = state.path_sync.try_enter(&id).ok_or_else(|| "busy".to_string())?;
         let (item, dir, root) = saved_path(&state, &id)?;
+        state.path_sync.suppress(&id, Duration::from_secs(5));
         let result = paths::restore(&item, &dir, &name, &root).map_err(|e| e.to_string());
         if let Err(err) = &result {
             log_failure_to(&state, "paths", err, &format!("{} · {name}", item.path));
+        } else {
+            let _ = state.path_sync.with_baselines(|baselines| {
+                paths::record_manual_restore_baseline(&item, &dir, &name, &root, baselines);
+                Ok(())
+            });
+            state.path_sync.clear_conflict_notice(&id);
+            state.path_sync.reload_watchers(app);
         }
         result
     })
     .await
+}
+
+fn sync_one_command(app: &AppHandle, state: &State<AppState>, id: &str) -> CmdResult<SyncOutcome> {
+    let _flight = state.path_sync.try_enter(id).ok_or_else(|| "busy".to_string())?;
+    let (item, dir, root) = saved_path(state, id)?;
+    let outcome = state
+        .path_sync
+        .with_baselines(|baselines| paths::sync_one(&item, &dir, &root, baselines, false))
+        .map_err(|e| {
+            let msg = e.to_string();
+            log_failure_to(state, "paths", &msg, &item.path);
+            msg
+        })?;
+    match &outcome {
+        SyncOutcome::Pulled { .. } | SyncOutcome::Merged { .. } => {
+            state.path_sync.suppress(id, Duration::from_secs(5));
+            state.path_sync.clear_conflict_notice(id);
+            state.path_sync.reload_watchers(app);
+        }
+        SyncOutcome::Pushed { .. } | SyncOutcome::AlreadySynced => {
+            state.path_sync.clear_conflict_notice(id);
+        }
+        SyncOutcome::Conflict { .. } | SyncOutcome::Skipped => {}
+    }
+    Ok(outcome)
+}
+
+#[tauri::command]
+async fn path_sync(app: AppHandle, id: String) -> CmdResult<SyncOutcome> {
+    blocking(app, move |app, state| sync_one_command(app, &state, &id)).await
+}
+
+#[tauri::command]
+async fn path_sync_all(app: AppHandle, ids: Option<Vec<String>>) -> CmdResult<Vec<PathSyncBatchItem>> {
+    blocking(app, move |app, state| {
+        let target_ids = match ids {
+            Some(ids) => ids,
+            None => read_repo(&state, |repo| Ok(repo.lib.paths.iter().map(|p| p.id.clone()).collect()))?,
+        };
+        let mut results = Vec::with_capacity(target_ids.len());
+        for id in target_ids {
+            match sync_one_command(app, &state, &id) {
+                Ok(outcome) => results.push(PathSyncBatchItem { id, outcome: Some(outcome), error: None }),
+                Err(error) => results.push(PathSyncBatchItem { id, outcome: None, error: Some(error) }),
+            }
+        }
+        Ok(results)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn path_resolve_conflict(app: AppHandle, id: String, strategy: ConflictStrategy) -> CmdResult<SyncOutcome> {
+    blocking(app, move |app, state| {
+        let _flight = state.path_sync.try_enter(&id).ok_or_else(|| "busy".to_string())?;
+        let (item, dir, root) = saved_path(&state, &id)?;
+        if matches!(strategy, ConflictStrategy::UseRemote | ConflictStrategy::Merge) {
+            state.path_sync.suppress(&id, Duration::from_secs(5));
+        }
+        let outcome = state
+            .path_sync
+            .with_baselines(|baselines| paths::resolve_conflict(&item, &dir, &root, baselines, strategy))
+            .map_err(|e| {
+                let msg = e.to_string();
+                log_failure_to(&state, "paths", &msg, &item.path);
+                msg
+            })?;
+        state.path_sync.clear_conflict_notice(&id);
+        state.path_sync.reload_watchers(app);
+        Ok(outcome)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn path_check_auto_sync(app: AppHandle) -> CmdResult<()> {
+    let state = app.state::<AppState>();
+    state.path_sync.trigger_check();
+    Ok(())
 }
 
 #[tauri::command]
@@ -1295,7 +1455,8 @@ async fn path_delete_backup(app: AppHandle, id: String, name: String) -> CmdResu
 async fn path_reveal(app: AppHandle, id: String, open: bool) -> CmdResult<()> {
     blocking(app, move |app, state| {
         let (item, _, _) = saved_path(&state, &id)?;
-        let full = paths::expand(&item.path).map_err(|e| e.to_string())?;
+        let raw = paths::effective_path(&item).ok_or_else(|| "path_unsupported_os".to_string())?;
+        let full = paths::expand(raw).map_err(|e| e.to_string())?;
         if !full.exists() {
             return Err("file_missing".into());
         }
@@ -2051,6 +2212,8 @@ pub fn run() {
             }
             let trace = resume_trace(app.handle());
             let resuming = trace.is_some();
+            let selftest = std::env::var("SHIBAPACK_SELFTEST").ok();
+            let path_sync = Arc::new(path_sync::PathSyncManager::new(config_file.with_file_name("path-sync-state.json")));
             app.manage(AppState {
                 repo: Mutex::new(repo),
                 repo_revision: AtomicU32::new(0),
@@ -2060,7 +2223,7 @@ pub fn run() {
                 icon_cache,
                 installed: Mutex::new(Vec::new()),
                 icon_tried: Mutex::new(HashSet::new()),
-                selftest: std::env::var("SHIBAPACK_SELFTEST").ok(),
+                selftest: selftest.clone(),
                 download_turn: Mutex::new(()),
                 importing: AtomicBool::new(false),
                 import_cancel: AtomicBool::new(false),
@@ -2085,7 +2248,12 @@ pub fn run() {
                 trace: Mutex::new(trace),
                 trace_cancel: AtomicBool::new(false),
                 trace_busy: AtomicBool::new(false),
+                path_sync: Arc::clone(&path_sync),
             });
+            if selftest.is_none() {
+                path_sync::PathSyncManager::start(app.handle().clone());
+                path_sync.reload_watchers(app.handle());
+            }
             // 接着上次没完成的监控：小窗也开出来
             if resuming {
                 open_trace_mini(app.handle());
@@ -2103,6 +2271,10 @@ pub fn run() {
             path_delete_backup,
             path_reveal,
             path_reveal_backup,
+            path_sync,
+            path_sync_all,
+            path_resolve_conflict,
+            path_check_auto_sync,
             get_status,
             resize_detail_window,
             set_repo_root,

@@ -53,6 +53,46 @@ pub struct Library {
     pub paths: Vec<SavedPath>,
 }
 
+/// 按操作系统分别记录路径（例如 VS Code 在 Windows 与 macOS 的配置目录不同）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformPaths {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub windows: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub macos: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linux: Option<String>,
+}
+
+impl PlatformPaths {
+    pub fn is_empty(&self) -> bool {
+        self.windows.as_deref().is_none_or(|s| s.trim().is_empty())
+            && self.macos.as_deref().is_none_or(|s| s.trim().is_empty())
+            && self.linux.as_deref().is_none_or(|s| s.trim().is_empty())
+    }
+
+    pub fn get(&self, os: &str) -> Option<&str> {
+        let slot = match os {
+            "windows" => self.windows.as_deref(),
+            "macos" => self.macos.as_deref(),
+            "linux" => self.linux.as_deref(),
+            _ => None,
+        };
+        slot.map(str::trim).filter(|s| !s.is_empty())
+    }
+
+    pub fn set(&mut self, os: &str, value: Option<String>) {
+        let clean = value.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        match os {
+            "windows" => self.windows = clean,
+            "macos" => self.macos = clean,
+            "linux" => self.linux = clean,
+            _ => {}
+        }
+    }
+}
+
 /// 收藏的一个文件或文件夹。`path` 是可移植的写法：家目录写成 `~`，Windows 上常见的位置写成
 /// `%APPDATA%` 这样的环境变量，换一台电脑、换个用户名也能对上。用的时候再展开。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -67,6 +107,12 @@ pub struct SavedPath {
     #[serde(default)]
     pub is_dir: bool,
     pub added_at: String,
+    /// 是否开启自动同步（本机改动后自动备份，仓库有更新时自动拉取）。
+    #[serde(default)]
+    pub auto_sync: bool,
+    /// 各操作系统各自对应的路径（留空时沿用 `path`）。
+    #[serde(default, skip_serializing_if = "PlatformPaths::is_empty")]
+    pub platform_paths: PlatformPaths,
 }
 
 impl Default for Library {

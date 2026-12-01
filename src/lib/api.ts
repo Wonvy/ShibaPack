@@ -21,6 +21,7 @@ import type {
   Category,
   CheckProgress,
   CheckResult,
+  ConflictStrategy,
   DescribeResult,
   DownloadProgress,
   Explanations,
@@ -44,6 +45,9 @@ import type {
   Library,
   PathBackup,
   PathState,
+  PathSyncBatchItem,
+  PathSyncEvent,
+  PlatformOs,
   Progress,
   Release,
   RemoveReport,
@@ -58,6 +62,7 @@ import type {
   Storage,
   SubscribeResult,
   Suggestion,
+  SyncOutcome,
   VerifyReport,
   VerifyProgress,
   VersionEdit,
@@ -205,7 +210,8 @@ export const api = {
   /** 收藏路径（可以带 `~`、`%APPDATA%`、`$HOME` 这类变量；绝对路径会自动换成变量的写法）。已收藏过的跳过。 */
   pathsAdd: (paths: string[], convert: boolean) => call<{ library: Library; added: string[] }>("paths_add", { paths, convert }),
   /** `convert` 为假时路径照写，不换成变量（切换写法时用）。 */
-  pathEdit: (id: string, edit: { path?: string; note?: string; convert?: boolean }) => call<Library>("path_edit", { id, ...edit }),
+  pathEdit: (id: string, edit: { path?: string; note?: string; convert?: boolean; autoSync?: boolean; platformOs?: PlatformOs }) =>
+    call<Library>("path_edit", { id, ...edit }),
   pathsRemove: (ids: string[], deleteBackups: boolean) => call<Library>("paths_remove", { ids, deleteBackups }),
   pathStates: () => call<Record<string, PathState>>("path_states"),
   pathBackup: (id: string) => call<PathBackup>("path_backup", { id }),
@@ -215,6 +221,10 @@ export const api = {
   pathDeleteBackup: (id: string, name: string) => call<PathBackup[]>("path_delete_backup", { id, name }),
   pathReveal: (id: string, open: boolean) => call<void>("path_reveal", { id, open }),
   pathRevealBackup: (id: string, name: string) => call<void>("path_reveal_backup", { id, name }),
+  pathSync: (id: string) => call<SyncOutcome>("path_sync", { id }),
+  pathSyncAll: (ids?: string[]) => call<PathSyncBatchItem[]>("path_sync_all", { ids: ids ?? null }),
+  pathResolveConflict: (id: string, strategy: ConflictStrategy) => call<SyncOutcome>("path_resolve_conflict", { id, strategy }),
+  pathCheckAutoSync: () => call<void>("path_check_auto_sync"),
   /** 只读地找一遍能清理的东西。每量完一项通过 `onCleanupItem` 先送来。 */
   cleanupScan: () => call<CleanItem[]>("cleanup_scan"),
   /** 清理勾选的项（id 和不要的条目序号）。进度见 `onCleanupProgress`。 */
@@ -430,6 +440,13 @@ export async function onCleanupProgress(handler: (progress: CleanProgress) => vo
   if (!isTauri) return (await import("./mockCleanup")).mockOnCleanupProgress(handler);
   const { listen } = await import("@tauri-apps/api/event");
   return listen<CleanProgress>("cleanup://progress", (event) => handler(event.payload));
+}
+
+/** 路径自动同步事件。 */
+export async function onPathSync(handler: (event: PathSyncEvent) => void): Promise<() => void> {
+  if (!isTauri) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen<PathSyncEvent>("paths://sync", (event) => handler(event.payload));
 }
 
 /** 把文件拖进窗口。`onHover` 在文件悬在窗口上方和离开时调用。 */

@@ -82,19 +82,27 @@ async function start() {
     env: {
       ...process.env,
       SHIBAPACK_CONFIG: config, SHIBAPACK_CACHE: join(temp, "cache"),
-      WEBVIEW2_USER_DATA_FOLDER: profile, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + port,
+      WEBVIEW2_USER_DATA_FOLDER: profile,
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --remote-allow-origins=*`,
     },
   });
   session = { child };
   let stderr = "";
+  let lastErr = "";
   child.stderr.on("data", (chunk) => { stderr += chunk; });
   const target = await until(async () => {
     if (child.exitCode !== null) throw new Error("Test app exited: " + stderr);
     try {
       const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(500) })).json();
       return targets.find((entry) => entry.type === "page" && entry.url.includes("tauri.localhost"));
-    } catch { return undefined; }
-  }, "No local test WebView");
+    } catch (error) {
+      lastErr = error?.message ?? String(error);
+      return undefined;
+    }
+  }, "No local test WebView", 30000).catch(async (err) => {
+    const profileEntries = await readdir(profile).catch(() => []);
+    throw new Error(`${err.message} (port=${port}, profileEntries=${profileEntries.length}, lastErr=${lastErr}, stderr=${stderr.trim()})`);
+  });
   assert.ok((await readdir(profile)).length > 0);
   session.webview = connect(target.webSocketDebuggerUrl);
   await until(() => session.webview.evaluate(() => Boolean(window.__TAURI_INTERNALS__)), "Desktop bridge did not load");

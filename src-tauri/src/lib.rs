@@ -2136,6 +2136,22 @@ fn cancel_ai(state: State<AppState>) {
     }
 }
 
+#[cfg(windows)]
+fn validated_test_browser_args() -> Option<String> {
+    let raw = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").ok()?;
+    let mut allowed = Vec::new();
+    for token in raw.split_whitespace() {
+        if let Some(port) = token.strip_prefix("--remote-debugging-port=") {
+            if port.parse::<u16>().is_ok_and(|p| p > 0) {
+                allowed.push(token);
+            }
+        } else if token == "--remote-allow-origins=*" || token == "--disable-gpu" {
+            allowed.push(token);
+        }
+    }
+    (!allowed.is_empty()).then(|| allowed.join(" "))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // 以管理员身份清理卸载残留时，会带着特别的参数再启动一次自己：只做清理，不开窗口（见 leftovers::remove_elevated）
@@ -2253,6 +2269,21 @@ pub fn run() {
             if selftest.is_none() {
                 path_sync::PathSyncManager::start(app.handle().clone());
                 path_sync.reload_watchers(app.handle());
+            }
+            if let Some(window_config) = app.config().app.windows.iter().find(|w| w.label == "main").cloned() {
+                #[allow(unused_mut)]
+                let mut main_builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?;
+                // 管理员/提权进程下 WebView2 会忽略环境变量；测试模式由代码显式传入数据目录与调试参数。
+                #[cfg(windows)]
+                if std::env::var_os("SHIBAPACK_CONFIG").is_some() {
+                    if let Some(dir) = std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").filter(|v| !v.is_empty()) {
+                        main_builder = main_builder.data_directory(PathBuf::from(dir));
+                    }
+                    if let Some(args) = validated_test_browser_args() {
+                        main_builder = main_builder.additional_browser_args(&args);
+                    }
+                }
+                main_builder.build()?;
             }
             // 接着上次没完成的监控：小窗也开出来
             if resuming {

@@ -43,6 +43,7 @@ jobs:
     outputs:
       tag: ${{ steps.draft.outputs.tag }}
       body: ${{ steps.draft.outputs.body }}
+      release_id: ${{ steps.draft.outputs.release_id }}
     steps:
       - uses: actions/checkout@v5
       - name: 准备草稿 Release
@@ -73,15 +74,22 @@ jobs:
             echo "__RELEASE_BODY__"
           } >> "$GITHUB_OUTPUT"
           # 重新运行时草稿已经在了，接着用
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            echo "已有 $tag 的 Release，接着用"
-            exit 0
+          release_id="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json databaseId --jq .databaseId 2>/dev/null || true)"
+          if [ -n "$release_id" ]; then
+            echo "已有 $tag 的 Release (id=$release_id)，接着用"
+          else
+            payload="$(TAG="$tag" SHA="$GITHUB_SHA" BODY="$body" node -e 'process.stdout.write(JSON.stringify({tag_name:process.env.TAG,target_commitish:process.env.SHA,name:`ShibaPack ${process.env.TAG}`,body:process.env.BODY,draft:true,prerelease:false}))')"
+            if ! release_id="$(printf '%s' "$payload" | gh api "repos/$GITHUB_REPOSITORY/releases" --method POST --input - --jq .id)"; then
+              echo "::error title=GitHub 不让这个工作流创建 Release::多半是工作流的 GITHUB_TOKEN 只有读权限。到仓库的 Settings → Actions → General → Workflow permissions，选“Read and write permissions”并保存，然后重新运行。已经是读写还不行，就按 release.yml 开头的说明加一个 RELEASE_TOKEN。"
+              exit 1
+            fi
+            echo "已建好草稿 $tag (id=$release_id)"
           fi
-          if ! gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" --title "ShibaPack $tag" --notes "$body"; then
-            echo "::error title=GitHub 不让这个工作流创建 Release::多半是工作流的 GITHUB_TOKEN 只有读权限。到仓库的 Settings → Actions → General → Workflow permissions，选“Read and write permissions”并保存，然后重新运行。已经是读写还不行，就按 release.yml 开头的说明加一个 RELEASE_TOKEN。"
+          if [ -z "$release_id" ]; then
+            echo "::error title=未能获取草稿 Release ID::创建或查询草稿 $tag 后未返回有效的 release_id。"
             exit 1
           fi
-          echo "已建好草稿 $tag"
+          echo "release_id=$release_id" >> "$GITHUB_OUTPUT"
 
   build:
     needs: release
@@ -147,6 +155,7 @@ jobs:
           # CI 上 Tauri 默认跳过给 DMG 窗口摆图标、放背景图（要用 AppleScript 控制访达）。打开它，磁盘映像才有背景图
           TAURI_BUNDLER_DMG_IGNORE_CI: "true"
         with:
+          releaseId: ${{ needs.release.outputs.release_id }}
           tagName: ${{ needs.release.outputs.tag }}
           releaseName: ShibaPack ${{ needs.release.outputs.tag }}
           # 写进 latest.json 的 notes：软件更新窗口里显示的更新说明
@@ -157,6 +166,7 @@ jobs:
           # latest.json 里通用的 windows-x86_64 指向 -setup.exe（当前用户安装，不要管理员权限），不是 MSI。
           # 新版 ShibaPack 会按自己是怎么装的去取 -nsis 或 -msi 那一项，这一条是给旧版用的
           updaterJsonPreferNsis: true
+          retryAttempts: 3
           args: ${{ matrix.args }} ${{ env.UNSIGNED_ARGS }}
 
       - name: Windows 桌面回归
@@ -183,6 +193,25 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.release.outputs.tag }}
+          RELEASE_ID: ${{ needs.release.outputs.release_id }}
         run: |
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
-          echo "已发布 $TAG"
+          assets="$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" --jq '.assets[].name')"
+          echo "Release $TAG (id=$RELEASE_ID) 当前附件："
+          printf '%s\n' "$assets"
+          missing=""
+          for ext in '\.exe$' '\.msi$' '\.dmg$' '\.AppImage$' '\.deb$' '\.rpm$'; do
+            if ! printf '%s\n' "$assets" | grep -Eq "$ext"; then
+              missing="$missing $ext"
+            fi
+          done
+          if printf '%s\n' "$assets" | grep -Eq '\.sig$'; then
+            if ! printf '%s\n' "$assets" | grep -qx 'latest.json'; then
+              missing="$missing latest.json"
+            fi
+          fi
+          if [ -n "$missing" ]; then
+            echo "::error title=Release 附件不完整，已中止发布::草稿 $TAG (id=$RELEASE_ID) 缺少必要附件:$missing"
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" --method PATCH -F draft=false -f make_latest=true > /dev/null
+          echo "已发布 $TAG (id=$RELEASE_ID)"

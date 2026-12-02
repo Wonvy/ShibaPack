@@ -49,18 +49,18 @@ BRAND_PANEL = f"""
 
 ART = {
     # NSIS：欢迎页、完成页左边的图，164×314
-    "nsis-sidebar.bmp": (164, 314, f"<body style='position:relative'>{BRAND_PANEL}</body>"),
+    "nsis-sidebar.bmp": (164, 314, f"<body style='position:relative'><div style='position:absolute;left:0;top:0;width:164px;height:314px;overflow:hidden'>{BRAND_PANEL}</div></body>"),
     # NSIS：中间各页右上角的图，150×57，白底上放标志
     "nsis-header.bmp": (
         150,
         57,
-        f"<body style='background:#fff;display:flex;align-items:center;justify-content:flex-end;padding-right:12px'>{logo(40)}</body>",
+        f"<body style='background:#fff'><div style='width:150px;height:57px;background:#fff;display:flex;align-items:center;justify-content:flex-end;padding-right:12px'>{logo(40)}</div></body>",
     ),
     # MSI：中间各页顶上的横幅，493×58。左边留给安装程序写标题，标志放右边
     "wix-banner.bmp": (
         493,
         58,
-        f"<body style='background:#fff;display:flex;align-items:center;justify-content:flex-end;padding-right:14px'>{logo(40)}</body>",
+        f"<body style='background:#fff'><div style='width:493px;height:58px;background:#fff;display:flex;align-items:center;justify-content:flex-end;padding-right:14px'>{logo(40)}</div></body>",
     ),
     # MSI：欢迎页、完成页的底图，493×312。左边 164 像素是图，右边留白给安装程序写字
     "wix-dialog.bmp": (

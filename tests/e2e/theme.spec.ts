@@ -81,7 +81,7 @@ test("清理页文字、复选框和窗口标志在各主题下清晰可见", as
   const unchecked = page.locator('[data-nav="item:system.crash-reports"]').getByRole("checkbox");
   const mixed = page.getByRole("checkbox", { name: "全选", exact: true });
   const action = page.locator("main").getByRole("button", { name: "清理", exact: true });
-  const logo = page.locator('header svg[viewBox="0 0 1024 1024"]');
+  const logo = page.locator("header img");
   const hint = row.getByText(/程序运行时放在临时文件夹里的文件/);
   await expect(row).toBeVisible({ timeout: 15000 });
   await expect(action).toBeEnabled();
@@ -91,7 +91,8 @@ test("清理页文字、复选框和窗口标志在各主题下清晰可见", as
   await expect(action).toHaveCSS("color", "rgb(255, 255, 255)");
   await expect(checkbox.locator("svg")).toHaveCSS("color", "rgb(255, 255, 255)");
   await expect(mixed.locator("svg")).toHaveCSS("color", "rgb(255, 255, 255)");
-  await expect(logo.locator("g")).toHaveCSS("stroke", "rgb(255, 255, 255)");
+  await expect(logo).toBeVisible();
+  expect(await logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
 
   for (const [theme, accent] of [["paper", "sky"], ["light", "amber"], ["dark", "#07070b"], ["paper", "#fdfcf3"]] as const) {
     await page.evaluate(async ({ theme, accent }) => {
@@ -106,8 +107,6 @@ test("清理页文字、复选框和窗口标志在各主题下清晰可见", as
     }).then(([ink, fill]) => contrast(ink, fill))).toBeGreaterThanOrEqual(4.5);
     await expect.poll(() => checkbox.evaluate((button) => [getComputedStyle(button).color, getComputedStyle(button).backgroundColor])
       .then(([ink, fill]) => contrast(ink, fill))).toBeGreaterThanOrEqual(3);
-    const [stroke, logoFill] = await logo.evaluate((svg) => [getComputedStyle(svg.querySelector("g")!).stroke, getComputedStyle(svg.querySelector("rect")!).fill]);
-    expect(contrast(stroke, logoFill)).toBeGreaterThanOrEqual(3);
     expect(await hint.evaluate((element) => [getComputedStyle(element).color, getComputedStyle(document.body).backgroundColor])
       .then(([ink, surface]) => contrast(ink, surface))).toBeGreaterThanOrEqual(4.5);
 

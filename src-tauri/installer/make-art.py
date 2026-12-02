@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import base64
 import os
 import shutil
 import struct
@@ -24,14 +25,11 @@ HERE = Path(__file__).resolve().parent
 
 BLUE = "#2b74d9"
 BLUE_DARK = "#1a5fc4"
+ICON_URI = "data:image/png;base64," + base64.b64encode((HERE.parent / "icons" / "128x128@2x.png").read_bytes()).decode("ascii")
 
-# 和 src-tauri/app-icon.svg 一样的标志；`box` 为真时带蓝色圆角底，假时只画白色的盒子线条（放在蓝底上）
+
 def logo(size: int, box: bool = True) -> str:
-    rect = f'<rect x="64" y="64" width="896" height="896" rx="200" fill="{BLUE}"/>' if box else ""
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 1024 1024">{rect}
-  <g fill="none" stroke="#fff" stroke-width="56" stroke-linejoin="round" stroke-linecap="round">
-    <path d="M512 248 L760 380 L760 644 L512 776 L264 644 L264 380 Z"/><path d="M264 380 L512 512 L760 380"/><path d="M512 512 L512 776"/>
-  </g></svg>"""
+    return f'<img src="{ICON_URI}" width="{size}" height="{size}" style="display:block;object-fit:contain" />'
 
 
 FONT = "-apple-system, 'PingFang SC', 'Segoe UI', 'Microsoft YaHei', sans-serif"
@@ -43,7 +41,7 @@ BRAND_PANEL = f"""
 <div style="position:absolute;left:-60px;bottom:-80px;width:260px;height:260px;border-radius:50%;background:rgba(255,255,255,.06)"></div>
 <div style="position:absolute;right:-70px;top:-50px;width:200px;height:200px;border-radius:50%;background:rgba(255,255,255,.05)"></div>
 <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;padding-top:74px;color:#fff">
-  <div style="width:84px;height:84px;border-radius:22px;background:rgba(255,255,255,.14);display:flex;align-items:center;justify-content:center">{logo(66, box=False)}</div>
+  <div style="width:84px;height:84px;border-radius:22px;background:rgba(255,255,255,.94);box-shadow:0 6px 18px rgba(0,0,0,.16);display:flex;align-items:center;justify-content:center">{logo(66, box=False)}</div>
   <div style="margin-top:18px;font-size:19px;font-weight:600;letter-spacing:.2px">ShibaPack</div>
   <div style="margin-top:6px;font-size:11px;opacity:.78">软件安装包管理器</div>
   <div style="margin-top:2px;font-size:10px;opacity:.62">Installer library</div>
@@ -98,6 +96,8 @@ def find_chrome(arg: str | None) -> str:
         *sorted(Path.home().glob("Library/Caches/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-mac-*/chrome-headless-shell")),
         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
         "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
         shutil.which("chromium"),
         shutil.which("google-chrome"),
     ]

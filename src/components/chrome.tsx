@@ -18,6 +18,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { type PointerEvent, useMemo, useRef, useState } from "react";
+import appIcon from "../assets/app-icon.png";
 import { api, isMac, isTauri, pickFiles, pickFolder, windowControls } from "../lib/api";
 import { pathTitle, usePaths } from "../lib/paths";
 import { useCleanup } from "../lib/cleanup";
@@ -33,13 +34,15 @@ import { Button, ContextMenu, Dropdown, ICON, cx } from "./ui";
 
 export function Logo({ size = 18 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 1024 1024" aria-hidden className="pointer-events-none shrink-0">
-      <rect x="64" y="64" width="896" height="896" rx="220" fill="var(--accent)" />
-      <g fill="none" stroke="var(--on-accent-mark)" strokeWidth="72" strokeLinejoin="round" strokeLinecap="round">
-        <path d="M512 248 L760 380 L760 644 L512 776 L264 644 L264 380 Z" />
-        <path d="M264 380 L512 512 L760 380 M512 512 L512 776" />
-      </g>
-    </svg>
+    <img
+      src={appIcon}
+      alt=""
+      width={size}
+      height={size}
+      aria-hidden
+      draggable={false}
+      className="pointer-events-none shrink-0 object-contain select-none"
+    />
   );
 }
 

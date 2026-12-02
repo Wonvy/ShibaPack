@@ -8,6 +8,16 @@ One section per version, titled `## <version>`, with a Chinese and an English pa
 `.github/workflows/release.yml` puts that section into the GitHub Release notes and `latest.json`; the update window
 in ShibaPack (opened from the version number in the bottom-right corner) shows the part that matches the interface language.
 
+## 0.19.5
+
+### 中文
+
+- 更换全新的柴犬包裹软件图标、窗口标志，以及 Windows / macOS 安装包图标与安装向导视觉图。
+
+### English
+
+- Updated the application icon, window logo, and Windows / macOS installer icons and artwork to the new ShibaPack parcel icon.
+
 ## 0.19.4
 
 ### 中文
